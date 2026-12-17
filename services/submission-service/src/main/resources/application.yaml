@@ -1,3 +1,18 @@
+server:
+  port: 8082
+
 spring:
   application:
     name: submission-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/submission_db
+    username: studgrade
+    password: studgrade
+  jpa:
+    hibernate:
+      ddl-auto: update   # creates tables automatically (dev only, later Flyway)
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: studgrade
+    password: studgrade

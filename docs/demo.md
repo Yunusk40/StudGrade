@@ -65,7 +65,7 @@ Dann http://localhost:5173 öffnen. Der course-service legt beim ersten Start di
 |---|---|---|
 | REST + MinIO | Abgabe hochladen, Antwort sofort (202 + Job-ID) | Frontend „Bestätigung nach … ms“, MinIO-Bucket `submissions` |
 | RabbitMQ | Job wandert über Exchange in `judge.jobs`, Ergebnis über `studgrade.results` | RabbitMQ UI → Queues |
-| Docker-Sandbox | Beispiel-Buttons: Endlosschleife → Zeitlimit, Speicher → Speicherlimit, Netzwerk → Laufzeitfehler, Fork-Bomb → Laufzeitfehler, riesige Ausgabe → Ausgabelimit | Frontend-Ergebnistabelle |
+| Docker-Sandbox | Beispiel-Buttons: Endlosschleife → Zeitlimit, Speicher → Speicherlimit, Netzwerk → Laufzeitfehler, Fork-Bomb → Zeitlimit (Prozesslimit greift), riesige Ausgabe → Ausgabelimit | Frontend-Ergebnistabelle |
 | PostgreSQL (DB per Service) | `course_db`, `submission_db`, `results_db` | z. B. `docker compose exec postgres psql -U studgrade results_db -c 'select * from results'` |
 | SSE (Live-Update) | Ergebnis erscheint ohne Neuladen | Frontend, Browser-DevTools → Network → `stream` |
 | Horizontale Skalierung | zweiten Worker starten, mehrere Abgaben schicken: beide holen Jobs aus derselben Queue | Spalte „Worker“ in der Lehrenden-Ansicht |
@@ -101,6 +101,28 @@ Der Worker spricht von außen mit dem Docker-Daemon; der Docker-Socket wird nie 
 Sandbox-Container gemountet. Gestartete Sandbox-Container tragen das Label `studgrade=sandbox`
 (`docker ps -a --filter label=studgrade=sandbox` sollte nach jedem Lauf leer sein, QS-03).
 
+## Erste Messwerte (18.12.2026, MacBook Air, Docker Desktop, Demo-Aufgabe mit 3 Testfällen)
+
+Grobe Einzelmessungen aus dem End-to-End-Test, noch keine k6-Lasttests. Sie zeigen aber schon, wo die Trade-offs liegen.
+
+| Fall | Ergebnis | Zeit |
+|---|---|---|
+| Bestätigung POST /submissions | 202 + Job-ID | 15–90 ms (QS-06 Ziel: p95 < 500 ms) |
+| Richtige Lösung, Ergebnis im Browser | ACCEPTED 3/3 | 0,5–0,9 s (QS-06 Ziel: p95 < 10 s) |
+| Python-Laufzeit je Testfall im Container | | 45–80 ms; Container anlegen + starten + löschen kostet zusätzlich ca. 100 ms je Testfall |
+| Syntaxfehler | COMPILE_ERROR | 0,3 s |
+| Endlosschleife | TIME_LIMIT | 3 s je Testfall (Limit 2 s + 1 s Toleranz für Containerstart, QS-03 Ziel ≤ Limit + 1 s) |
+| Speicher fressen | MEMORY_LIMIT (OOM-Kill) | < 0,1 s je Testfall |
+| Netzwerkzugriff | RUNTIME_ERROR (DNS schlägt fehl) | 1,3 s je Testfall |
+| Datei in /sandbox schreiben | RUNTIME_ERROR (Permission denied) | < 0,1 s |
+| Fork-Bomb | TIME_LIMIT, `BlockingIOError` durch Prozesslimit | 3 s je Testfall; das Beenden des Containers dauert danach aber noch 10–25 s |
+| Worker mit `kill -9` mitten im Job beendet | Job wird vom zweiten Worker bewertet, genau 1 Ergebnis | ca. 13 s statt 10 s (QS-04) |
+
+Gefundene Probleme und ihre Lösung im Code:
+- **Langsames Beenden bei Fork-Bomb:** Der Docker-API-Aufruf `kill` hing bis zu 25 s und lief dann in einen Fehler. Dadurch wurde der Job wiederholt und landete schließlich in der DLQ, obwohl der Fehler beim Studierenden-Code lag. Jetzt wird asynchron beendet und gelöscht; das Verdict steht sofort fest.
+- **Netzwerkzugriff endete als Zeitlimit:** Ohne Netzwerk wartet der musl-Resolver (Alpine) 2 × 5 s auf DNS. Die Sandbox setzt jetzt `--dns 127.0.0.1` mit `timeout:1 attempts:1`. Wichtig: Mit `NetworkDisabled=true` ignoriert Docker die DNS-Optionen, `--network none` allein reicht.
+- **Verwaiste Container nach `kill -9` eines Workers:** Jeder Worker entfernt alle 30 s Sandbox-Container, die älter als 60 s sind.
+
 ## Bekannte Einschränkungen (bewusst, für später)
 
 - **MinIO-Image:** `minio/minio` gibt es auf Docker Hub nicht mehr. Verwendet wird der Community-Build
@@ -108,6 +130,7 @@ Sandbox-Container gemountet. Gestartete Sandbox-Container tragen das Label `stud
   Das ist ein Kandidat für ein ADR.
 - **Kein Outbox-Pattern:** Datei speichern, DB-Eintrag und Nachricht senden sind nicht atomar.
 - **Zeitmessung:** Wanduhrzeit des Containers (Start bis Ende, laut Docker), noch keine CPU-Zeit (QS-09).
+- **Nachlaufende Container:** Ein abgebrochener Container (z. B. Fork-Bomb) kann noch Sekunden CPU/Speicher belegen, während der Worker schon den nächsten Testfall misst. Das ist für die Fairness (QS-09) zu beachten.
 - **Ein Container pro Testfall:** sauber isoliert, kostet aber Startzeit; genau das soll der Vergleich mit WebAssembly messen.
 - **Docker Desktop ist nicht rootless:** Container laufen in der Linux-VM von Docker Desktop. Rootless Docker erst auf Linux/k3s.
 - **SSE nur pro Instanz:** Mit mehreren results-service-Instanzen bräuchte es Redis Pub/Sub o. Ä.

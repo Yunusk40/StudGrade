@@ -9,9 +9,9 @@ import at.studgrade.judge.sandbox.Sandbox;
 import at.studgrade.judge.storage.JudgeFiles;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import java.lang.management.ManagementFactory;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -33,11 +33,13 @@ public class Judge {
 
     private final Sandbox sandbox;
     private final JudgeFiles files;
-    private final String workerId = ManagementFactory.getRuntimeMXBean().getName(); // pid@host
+    /** e.g. "worker-8084": shows in the results which worker instance judged a submission. */
+    private final String workerId;
 
-    public Judge(Sandbox sandbox, JudgeFiles files) {
+    public Judge(Sandbox sandbox, JudgeFiles files, @Value("${server.port}") int port) {
         this.sandbox = sandbox;
         this.files = files;
+        this.workerId = "worker-" + port;
     }
 
     public JudgeResultEvent judge(SubmissionCreatedEvent job) {

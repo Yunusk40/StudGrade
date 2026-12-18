@@ -32,6 +32,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -53,6 +55,8 @@ public class DockerSandbox implements Sandbox {
 
     private final DockerClient docker;
     private final SandboxProperties props;
+    private final ScheduledExecutorService cleanup = Executors.newSingleThreadScheduledExecutor(
+            Thread.ofPlatform().name("sandbox-cleanup").daemon().factory());
 
     public DockerSandbox(SandboxProperties props) {
         this.props = props;
@@ -95,6 +99,9 @@ public class DockerSandbox implements Sandbox {
                 .withPidsLimit(props.pidsLimit())                   // QS-02: fork bomb
                 .withCapDrop(Capability.ALL)
                 .withSecurityOpts(List.of("no-new-privileges"))
+                // DNS fails within 1 s instead of musl's default 5 s; the host's resolver config is not copied in
+                .withDns(List.of("127.0.0.1"))
+                .withDnsOptions(List.of("timeout:1", "attempts:1"))
                 .withLogConfig(new LogConfig(LogConfig.LoggingType.JSON_FILE, Map.of("max-size", "1m")));
 
         String containerId = docker.createContainerCmd(props.pythonImage())
@@ -102,7 +109,6 @@ public class DockerSandbox implements Sandbox {
                 .withUser("65534:65534")                            // nobody, not root
                 .withWorkingDir(WORKDIR)
                 .withCmd(request.command())
-                .withNetworkDisabled(true)
                 .withLabels(Map.of("studgrade", "sandbox"))         // makes leftover containers easy to find
                 .exec()
                 .getId();
@@ -119,12 +125,13 @@ public class DockerSandbox implements Sandbox {
                         .exec(new WaitContainerResultCallback())
                         .awaitStatusCode(request.timeLimitMs() + KILL_GRACE_MS, TimeUnit.MILLISECONDS);
             } catch (DockerClientException timeout) {
-                docker.killContainerCmd(containerId).exec();        // QS-03: hard stop
                 killed = true;
+                cleanup.execute(() -> kill(containerId));           // QS-03: hard stop, without waiting for it
             }
 
             InspectContainerResponse.ContainerState state = docker.inspectContainerCmd(containerId).exec().getState();
             long durationMs = duration(state);
+            if (killed && durationMs < 0) durationMs = request.timeLimitMs() + KILL_GRACE_MS; // still dying
             boolean timedOut = killed || durationMs > request.timeLimitMs();
 
             var stdout = new StringBuilder();
@@ -139,12 +146,63 @@ public class DockerSandbox implements Sandbox {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("interrupted while running sandbox", e);
         } finally {
-            try {
-                docker.removeContainerCmd(containerId).withForce(true).exec();   // QS-03: no orphaned containers
-            } catch (Exception e) {
-                log.warn("Could not remove container {}", containerId, e);
-            }
+            removeLater(containerId, 1);                            // QS-03: no orphaned containers
         }
+    }
+
+    /**
+     * A kill can take many seconds (measured: about 15 s for a fork bomb on Docker Desktop). The worker does not
+     * wait for it and it must not turn into an infrastructure error and a retried job: the verdict is TIME_LIMIT.
+     */
+    private void kill(String containerId) {
+        try {
+            docker.killContainerCmd(containerId).exec();
+        } catch (Exception e) {
+            log.warn("Kill of container {} did not finish in time: {}", containerId, e.getMessage());
+        }
+    }
+
+    /** Removes the container in the background (retried), so the worker can take the next job immediately. */
+    private void removeLater(String containerId, int attempt) {
+        cleanup.schedule(() -> {
+            try {
+                docker.removeContainerCmd(containerId).withForce(true).exec();
+            } catch (NotFoundException gone) {
+                // already removed
+            } catch (Exception e) {
+                if (attempt < 20) {
+                    removeLater(containerId, attempt + 1);
+                } else {
+                    log.error("Giving up removing container {}", containerId, e);
+                }
+            }
+        }, attempt == 1 ? 0 : 5, TimeUnit.SECONDS);
+    }
+
+    /**
+     * Every 30 s: force-removes sandbox containers older than 60 s. No legitimate run takes that long
+     * (max. time limit 10 s), so these are leftovers, e.g. of a worker killed with kill -9 while its
+     * container was still running (QS-03/QS-04). Safe with several workers on the same Docker host.
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    void startLeftoverSweep() {
+        cleanup.scheduleWithFixedDelay(() -> {
+            try {
+                long cutoff = Instant.now().minusSeconds(60).getEpochSecond();
+                docker.listContainersCmd()
+                        .withShowAll(true)
+                        .withLabelFilter(Map.of("studgrade", "sandbox"))
+                        .exec()
+                        .stream()
+                        .filter(c -> c.getCreated() != null && c.getCreated() < cutoff)
+                        .forEach(c -> {
+                            log.info("Removing leftover sandbox container {} ({})", c.getId(), c.getStatus());
+                            removeLater(c.getId(), 1);
+                        });
+            } catch (Exception e) {
+                log.warn("Leftover sweep failed: {}", e.getMessage());
+            }
+        }, 0, 30, TimeUnit.SECONDS);
     }
 
     private void readLogs(String containerId, StringBuilder stdout, StringBuilder stderr) throws InterruptedException {

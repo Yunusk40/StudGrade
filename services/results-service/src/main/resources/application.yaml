@@ -1,3 +1,18 @@
+server:
+  port: 8083
+
 spring:
   application:
     name: results-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/results_db
+    username: studgrade
+    password: studgrade
+  jpa:
+    hibernate:
+      ddl-auto: update   # creates tables automatically (dev only, later Flyway)
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: studgrade
+    password: studgrade

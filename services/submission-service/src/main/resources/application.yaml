@@ -1,3 +1,29 @@
+server:
+  port: 8082
+
 spring:
   application:
     name: submission-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/submission_db
+    username: studgrade
+    password: studgrade
+  jpa:
+    hibernate:
+      ddl-auto: update   # creates tables automatically (dev only, later Flyway)
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: studgrade
+    password: studgrade
+  servlet:
+    multipart:
+      max-file-size: 64KB      # source files are small; protects the service from huge uploads
+      max-request-size: 128KB
+
+studgrade:
+  minio:
+    endpoint: http://localhost:9000
+    access-key: studgrade
+    secret-key: studgrade123
+    bucket: submissions

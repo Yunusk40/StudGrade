@@ -1,3 +1,33 @@
+server:
+  port: 8084   # start more workers with --server.port=8085, 8086, ...
+
 spring:
   application:
     name: judge-worker
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: studgrade
+    password: studgrade
+    listener:
+      simple:
+        prefetch: 1                  # take one job at a time, so jobs are spread fairly over the workers
+        concurrency: 1               # one sandbox run per worker instance; scale by starting more workers
+        default-requeue-rejected: false   # after the retries: reject -> dead-letter queue, no endless loop
+        retry:
+          enabled: true              # infrastructure errors (MinIO, Docker) are retried 3 times
+          max-attempts: 3
+          initial-interval: 1s
+
+studgrade:
+  minio:
+    endpoint: http://localhost:9000
+    access-key: studgrade
+    secret-key: studgrade123
+    submissions-bucket: submissions
+    testcases-bucket: testcases
+  sandbox:
+    docker-host: ""                  # empty: DOCKER_HOST, else Docker Desktop socket, else /var/run/docker.sock
+    python-image: python:3.12-alpine
+    cpus: 1.0
+    pids-limit: 64

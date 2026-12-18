@@ -1,4 +1,4 @@
-# Local development infrastructure (MinIO comes later)
+# Local development infrastructure: RabbitMQ, PostgreSQL, MinIO
 services:
   rabbitmq:
     image: rabbitmq:4-management
@@ -8,6 +8,8 @@ services:
     environment:
       RABBITMQ_DEFAULT_USER: studgrade
       RABBITMQ_DEFAULT_PASS: studgrade
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq   # durable queues survive "docker compose restart" (QS-05)
 
   postgres:
     image: postgres:17
@@ -21,5 +23,22 @@ services:
       - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
       - postgres-data:/var/lib/postgresql/data
 
+  # MinIO no longer publishes community images (minio/minio is gone from Docker Hub since 2025).
+  # pgsty/minio is a community build of the same MinIO server. The services only use the S3 API,
+  # so any S3-compatible store (RustFS, SeaweedFS, Garage) could replace it.
+  minio:
+    image: pgsty/minio:latest
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"     # S3 API
+      - "9001:9001"     # web console
+    environment:
+      MINIO_ROOT_USER: studgrade
+      MINIO_ROOT_PASSWORD: studgrade123
+    volumes:
+      - minio-data:/data
+
 volumes:
   postgres-data:
+  rabbitmq-data:
+  minio-data:

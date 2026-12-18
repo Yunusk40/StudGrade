@@ -16,6 +16,10 @@ public class MessagingConfig {
     public static final String ROUTING_KEY_CREATED = "submission.created";
     public static final String QUEUE = "results.submission-created";
 
+    public static final String RESULTS_EXCHANGE = "studgrade.results";
+    public static final String ROUTING_KEY_JUDGED = "result.judged";
+    public static final String JUDGED_QUEUE = "results.judged";
+
     /** Declared here too (idempotent), so the service starts regardless of startup order. */
     @Bean
     TopicExchange submissionsExchange() {
@@ -33,7 +37,22 @@ public class MessagingConfig {
         return BindingBuilder.bind(submissionCreatedQueue).to(submissionsExchange).with(ROUTING_KEY_CREATED);
     }
 
-    /** JSON is mapped onto the listener's parameter type (SubmissionCreatedEvent of this service). */
+    @Bean
+    TopicExchange resultsExchange() {
+        return new TopicExchange(RESULTS_EXCHANGE);
+    }
+
+    @Bean
+    Queue judgedQueue() {
+        return new Queue(JUDGED_QUEUE, true);
+    }
+
+    @Bean
+    Binding judgedBinding(Queue judgedQueue, TopicExchange resultsExchange) {
+        return BindingBuilder.bind(judgedQueue).to(resultsExchange).with(ROUTING_KEY_JUDGED);
+    }
+
+    /** JSON is mapped onto the listener's parameter type (the event records of this service). */
     @Bean
     MessageConverter jsonMessageConverter() {
         return new JacksonJsonMessageConverter();

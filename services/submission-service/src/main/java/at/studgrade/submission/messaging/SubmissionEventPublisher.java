@@ -15,7 +15,8 @@ public class SubmissionEventPublisher {
 
     public void publishCreated(Submission submission) {
         var event = new SubmissionCreatedEvent(
-                submission.getId(), submission.getAssignmentId(), submission.getStudentId(), submission.getCreatedAt());
+                submission.getId(), submission.getAssignmentId(), submission.getStudentId(),
+                submission.getLanguage(), submission.getCodeObjectKey(), submission.getCreatedAt());
         rabbitTemplate.convertAndSend(MessagingConfig.EXCHANGE, MessagingConfig.ROUTING_KEY_CREATED, event);
     }
 }

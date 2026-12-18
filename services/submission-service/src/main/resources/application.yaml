@@ -16,3 +16,14 @@ spring:
     port: 5672
     username: studgrade
     password: studgrade
+  servlet:
+    multipart:
+      max-file-size: 64KB      # source files are small; protects the service from huge uploads
+      max-request-size: 128KB
+
+studgrade:
+  minio:
+    endpoint: http://localhost:9000
+    access-key: studgrade
+    secret-key: studgrade123
+    bucket: submissions

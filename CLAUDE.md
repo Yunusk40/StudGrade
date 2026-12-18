@@ -66,13 +66,13 @@ Lokale Zugangsdaten (nur Entwicklung): RabbitMQ `studgrade/studgrade` (5672, UI 
 
 ## Stand und nächste Schritte
 - [x] Repo angelegt
-- [ ] docker-compose.yml + init.sql, Infrastruktur läuft
-- [ ] Vier Spring-Boot-Module unter `services/` anlegen (IntelliJ: File → New → Module → Spring Boot)
-- [ ] application.yml je Service (Ports, PostgreSQL, RabbitMQ, MinIO)
-- [ ] Walking Skeleton: POST /submissions → MinIO + Job in RabbitMQ → Worker sendet Fake-Ergebnis → results-service speichert
-- [ ] Echte Sandbox-Ausführung (Python) im judge-worker
-- [ ] course-service (Kurse, Aufgaben, Testfälle)
-- [ ] Frontend
+- [x] docker-compose.yml + init.sql (RabbitMQ, PostgreSQL, MinIO als `pgsty/minio`)
+- [x] Vier Spring-Boot-Module unter `services/`
+- [x] application.yaml je Service (Ports, PostgreSQL, RabbitMQ, MinIO)
+- [x] Walking Skeleton: POST /submissions → MinIO + Job in RabbitMQ → Worker → results-service speichert (Branch `demo/judge+course`, Anleitung `docs/demo.md`)
+- [x] Echte Sandbox-Ausführung (Python) im judge-worker
+- [ ] course-service: Aufgaben + Testfälle fertig, Kurse/Einschreibung fehlen
+- [ ] Frontend: Demo-Seite (React + Vite, SSE) vorhanden, Micro-Frontends fehlen
 - [ ] Keycloak
 
 MVP = FA-01 bis FA-07: nur Python, stdin/stdout-Tests, Docker-Sandbox.

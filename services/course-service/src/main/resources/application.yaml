@@ -1,3 +1,20 @@
+server:
+  port: 8081
+
 spring:
   application:
     name: course-service
+  datasource:
+    url: jdbc:postgresql://localhost:5432/course_db
+    username: studgrade
+    password: studgrade
+  jpa:
+    hibernate:
+      ddl-auto: update   # creates tables automatically (dev only, later Flyway)
+
+studgrade:
+  minio:
+    endpoint: http://localhost:9000
+    access-key: studgrade
+    secret-key: studgrade123
+    bucket: testcases
